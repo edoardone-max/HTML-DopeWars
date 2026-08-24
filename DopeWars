@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dope Wars v3.2 - 100% Faithful DOS Edition</title>
+  <title>Dope Wars v3.2 - Enhanced 90s Edition</title>
   <link rel="stylesheet" href="https://unpkg.com/98.css">
   <style>
     body {
@@ -21,6 +21,7 @@
     .full-width { grid-column: span 2; }
     .status-bar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 6px; }
     .status-bar-field { padding: 2px 4px; font-size: 11px; }
+    .danger-indicator { padding: 2px 4px; font-size: 11px; color: #800000; font-weight: bold; }
     table { width: 100%; background: #fff; }
     th, td { padding: 2px 4px !important; font-size: 11px; }
     .log-box { height: 95px; background: #fff; overflow-y: auto; padding: 4px; font-family: "Courier New", monospace; font-size: 11px; }
@@ -29,6 +30,7 @@
     .log-danger { color: #ff0000; font-weight: bold; }
     .log-police { color: #0000ff; font-weight: bold; }
     .log-success { color: #008000; font-weight: bold; }
+    .log-news { color: #ff6600; font-weight: bold; }
     .location-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
     .bank-controls { display: flex; gap: 4px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
     input[type="number"] { width: 65px; }
@@ -41,7 +43,7 @@
 
 <div class="window main-window">
   <div class="title-bar">
-    <div class="title-bar-text">Dope Wars v3.2 - 100% Faithful DOS Edition [FIXED]</div>
+    <div class="title-bar-text">Dope Wars v3.2 - Enhanced 90s Edition</div>
     <div class="title-bar-controls">
       <button aria-label="Minimize"></button>
       <button aria-label="Maximize"></button>
@@ -53,10 +55,15 @@
     <div class="status-bar-grid">
       <div class="status-bar-field">Giorno: <strong id="day">1</strong>/<span id="max-days">30</span></div>
       <div class="status-bar-field">Zona: <strong id="location">Bronx</strong></div>
+      <div class="danger-indicator" id="danger-level">Pericolo: ALTISSIMO</div>
       <div class="status-bar-field">Salute: <strong id="health" style="color:red">100%</strong></div>
       <div class="status-bar-field">Cassa: <strong id="cash" style="color:green">$2,000</strong></div>
       <div class="status-bar-field">Debito: <strong id="debt" style="color:red">$5,500</strong></div>
-      <div class="status-bar-field">Banca: <strong id="bank" style="color:blue">$0</strong></div>
+    </div>
+
+    <div style="margin-bottom: 6px; padding: 4px; background: #e0e0e0; font-size: 10px; border: 1px solid #999;">
+      Banca: <strong id="bank" style="color:blue">$0</strong> | 
+      Giorni Alto Debito: <strong id="debt-days" style="color:red">0</strong>/10
     </div>
 
     <div class="game-grid">
@@ -147,7 +154,15 @@
 </div>
 
 <script>
-  const LOCATIONS = ["Bronx", "Brooklyn", "Manhattan", "Queens", "Staten Island", "New Jersey"];
+  const LOCATIONS = [
+    { name: "Bronx", danger: 0.35, priceModifier: 0.75 },
+    { name: "Brooklyn", danger: 0.20, priceModifier: 0.95 },
+    { name: "Manhattan", danger: 0.10, priceModifier: 1.40 },
+    { name: "Queens", danger: 0.18, priceModifier: 1.00 },
+    { name: "Staten Island", danger: 0.15, priceModifier: 0.90 },
+    { name: "New Jersey", danger: 0.25, priceModifier: 0.85 }
+  ];
+
   const DRUGS = [
     { name: "Erba", min: 300, max: 900 },
     { name: "Hashish", min: 450, max: 1500 },
@@ -157,27 +172,50 @@
     { name: "Cocaina", min: 15000, max: 30000 }
   ];
 
+  const WEAPONS = [
+    { name: "Pistola .38", price: 500, power: 1.0 },
+    { name: ".357 Magnum", price: 800, power: 1.5 },
+    { name: "Shotgun", price: 1500, power: 2.0 },
+    { name: "Uzi", price: 2500, power: 2.5 },
+    { name: "Muzzler", price: 3000, power: 3.0 },
+    { name: "Machete", price: 400, power: 0.8 }
+  ];
+
   let gameState = {
     day: 1, maxDays: 30, health: 100, cash: 2000, debt: 5500, bank: 0,
     maxSpace: 100, currentSpace: 0, location: "Bronx",
     inventory: {}, prices: {}, availableDrugs: [],
     weapons: [], guards: 0, hasArmor: false,
-    daysUnpaidDebt: 0, pendingTravel: null, policeCount: 0
+    daysUnpaidDebt: 0, consecutiveHighDebtDays: 0,
+    pendingTravel: null, policeCount: 0
   };
+
+  function getDangerLevel(locationName) {
+    const loc = LOCATIONS.find(l => l.name === locationName);
+    if (!loc) return "SCONOSCIUTO";
+    const danger = loc.danger;
+    if (danger >= 0.30) return "ALTISSIMO";
+    if (danger >= 0.20) return "ALTO";
+    if (danger >= 0.15) return "MEDIO";
+    if (danger >= 0.10) return "BASSO";
+    return "MINIMO";
+  }
 
   function initGame() {
     DRUGS.forEach(d => gameState.inventory[d.name] = 0);
     generatePrices();
     updateUI();
-    log("Benvenuto in Dope Wars 3.2! Edizione completa 100% fedele all'originale DOS.");
+    log("Benvenuto in Dope Wars 3.2! Edizione Potenziata Anni '90");
     log(`Droghe disponibili a ${gameState.location}: ${gameState.availableDrugs.join(', ')}`);
-    log("CONSIGLIO: Deposita denaro in banca quando puoi - la banca paga il 5% di interessi!");
+    log("CONSIGLIO: Il Bronx è pericoloso ma conveniente. Manhattan è sicuro ma costoso!");
   }
 
   function generatePrices() {
     gameState.prices = {};
+    const currentLocation = LOCATIONS.find(l => l.name === gameState.location);
+    const modifier = currentLocation ? currentLocation.priceModifier : 1.0;
+
     const availableCount = Math.floor(Math.random() * 4) + 3;
-    // FIX: Better shuffle algorithm
     const selectedDrugs = [...DRUGS].sort(() => Math.random() - 0.5).slice(0, availableCount);
 
     let activeEvent = null;
@@ -188,13 +226,15 @@
 
     DRUGS.forEach(drug => {
       let base = Math.floor(Math.random() * (drug.max - drug.min + 1)) + drug.min;
+      base = Math.floor(base * modifier);
+
       if (activeEvent && activeEvent.drug === drug.name) {
         if (activeEvent.type === 'HIGH') {
           base = Math.floor(base * 3.8);
-          log(`EVENTO: Grande richiesta di ${drug.name}! I prezzi schizzano!`, "log-event");
+          log(`NOTIZIA: Grande richiesta di ${drug.name}! I prezzi schizzano!`, "log-news");
         } else {
           base = Math.floor(base * 0.20);
-          log(`EVENTO: Mercato inondato di ${drug.name}! Il prezzo crolla!`, "log-event");
+          log(`NOTIZIA: Mercato inondato di ${drug.name}! Il prezzo crolla!`, "log-news");
         }
       }
       gameState.prices[drug.name] = base;
@@ -215,10 +255,18 @@
       return;
     }
 
-    // FIX: Reduced police encounter rate from 22% to 8% for better game balance
-    if (Math.random() < 0.08) {
+    const newLoc = LOCATIONS.find(l => l.name === newLocation);
+    const policeChance = newLoc ? newLoc.danger : 0.15;
+
+    if (Math.random() < policeChance) {
       gameState.policeCount = Math.floor(Math.random() * 3) + 1;
       updatePoliceModal("L'Agente Hardass e la sua squadra ti ordinano di fermarti!");
+      return;
+    }
+
+    // Random plane crash at airport (1% chance)
+    if (Math.random() < 0.01) {
+      endGame(true, "Disastro! L'aereo è precipitato durante il viaggio!");
       return;
     }
 
@@ -233,6 +281,16 @@
     gameState.debt = Math.floor(gameState.debt * 1.10);
     if (gameState.bank > 0) gameState.bank = Math.floor(gameState.bank * 1.05);
 
+    // Check for debt death condition
+    if (gameState.debt > 50000) {
+      gameState.consecutiveHighDebtDays++;
+      if (gameState.consecutiveHighDebtDays >= 10) {
+        endGame(true, "Lo Strozzino ha inviato i suoi uomini migliori. Sei finito.");
+      }
+    } else {
+      gameState.consecutiveHighDebtDays = 0;
+    }
+
     if (gameState.day > gameState.maxDays) {
       endGame(false, "Tempo Scaduto!");
       return;
@@ -246,6 +304,7 @@
 
   function triggerRandomEvents() {
     const roll = Math.random();
+    
     if (roll < 0.08) {
       const randomDrug = DRUGS[Math.floor(Math.random() * DRUGS.length)].name;
       const qty = Math.floor(Math.random() * 5) + 2;
@@ -258,11 +317,35 @@
     } else if (roll < 0.14 && gameState.cash > 500) {
       const lost = Math.floor(gameState.cash * 0.20);
       gameState.cash -= lost;
-      log(`EVENTO: Un borseggiatore ti ha derubato di $${lost.toLocaleString()}!`, "log-danger");
+      log(`EVENTO: Una gang di strada ti ha derubato di $${lost.toLocaleString()}!`, "log-danger");
+    } else if (roll < 0.18 && gameState.cash > 1000) {
+      // Drug shipment interdiction
+      const lostInventory = Math.floor(Math.random() * 10) + 5;
+      let actualLost = 0;
+      DRUGS.forEach(d => {
+        const qty = gameState.inventory[d.name];
+        if (qty > 0 && actualLost < lostInventory) {
+          const remove = Math.min(qty, lostInventory - actualLost);
+          gameState.inventory[d.name] -= remove;
+          gameState.currentSpace -= remove;
+          actualLost += remove;
+        }
+      });
+      if (actualLost > 0) {
+        log(`EVENTO: La polizia ha sequestrato ${actualLost} dosi dalla tua scorta!`, "log-danger");
+      }
     } else if (roll < 0.22) {
-      const cheapWeapons = [{ name: "Pistola .38 Usata", price: 200 }, { name: "Shotgun Usato", price: 600 }];
+      const cheapWeapons = [
+        { name: "Pistola .38 Usata", price: 200 },
+        { name: "Shotgun Usato", price: 600 },
+        { name: "Machete Arrugginito", price: 150 }
+      ];
       const offered = cheapWeapons[Math.floor(Math.random() * cheapWeapons.length)];
       triggerUsedWeaponOffer(offered);
+    } else if (roll < 0.28) {
+      // Hot drug news
+      const hotDrug = DRUGS[Math.floor(Math.random() * DRUGS.length)];
+      log(`FLASH NOTIZIE: ${hotDrug.name} è molto richiesto questa settimana!`, "log-news");
     }
   }
 
@@ -303,7 +386,7 @@
   }
 
   function fightThugs() {
-    let defensePower = gameState.weapons.length * 25 + gameState.guards * 35;
+    let defensePower = calculateWeaponPower() * 25 + gameState.guards * 35;
     if (Math.random() * 100 < defensePower) {
       log("Hai respinto gli scagnozzi dello strozzino!", "log-success");
       closeModal();
@@ -328,6 +411,15 @@
     gameState.cash = 0;
     closeModal();
     completeTravel();
+  }
+
+  function calculateWeaponPower() {
+    let power = 0;
+    gameState.weapons.forEach(w => {
+      const weapon = WEAPONS.find(wp => wp.name === w);
+      power += weapon ? weapon.power : 1.0;
+    });
+    return power;
   }
 
   function updatePoliceModal(statusText) {
@@ -355,7 +447,7 @@
       return;
     }
 
-    let hitChance = (gameState.weapons.length * 0.3) + (gameState.guards * 0.25);
+    let hitChance = (calculateWeaponPower() * 0.15) + (gameState.guards * 0.25);
     let combatLog = "";
 
     if (Math.random() < hitChance) {
@@ -471,7 +563,9 @@
     if (type === 'weapon') {
       gameState.weapons.push(name);
       gameState.cash -= price;
-      log(`Acquistata arma: ${name}`);
+      const weapon = WEAPONS.find(w => w.name === name);
+      const power = weapon ? weapon.power : 1.0;
+      log(`Acquistata arma: ${name} (Potenza: ${power}x)`);
     } else if (type === 'coat') {
       if (gameState.maxSpace >= 500) { log("Hai già il cappotto massimo!", "log-danger"); return; }
       gameState.maxSpace += 50;
@@ -492,7 +586,6 @@
   }
 
   function buy(drugName) {
-    // FIX: Added day validation
     if (gameState.day > gameState.maxDays) {
       log("La partita è terminata! Non puoi acquistare più droghe.", "log-danger");
       return;
@@ -504,7 +597,6 @@
 
     const totalCost = maxPossible * price;
     
-    // FIX: Added confirmation for large purchases
     if (totalCost > 5000) {
       if (!confirm(`Sei sicuro? Acquisterai ${maxPossible}x ${drugName} per $${totalCost.toLocaleString()}`)) return;
     }
@@ -524,7 +616,6 @@
   }
 
   function sell(drugName) {
-    // FIX: Added day validation
     if (gameState.day > gameState.maxDays) {
       log("La partita è terminata! Non puoi vendere più droghe.", "log-danger");
       return;
@@ -572,7 +663,6 @@
     updateUI();
   }
 
-  // FIX: Added missing withdrawBank() function
   function withdrawBank() {
     let amt = parseInt(document.getElementById('bank-amount').value) || gameState.bank;
     amt = Math.min(amt, gameState.bank);
@@ -591,11 +681,13 @@
     document.getElementById('day').innerText = gameState.day;
     document.getElementById('max-days').innerText = gameState.maxDays === 999 ? '∞' : gameState.maxDays;
     document.getElementById('location').innerText = gameState.location;
+    document.getElementById('danger-level').innerText = `Pericolo: ${getDangerLevel(gameState.location)}`;
     document.getElementById('health').innerText = gameState.health + '%';
     document.getElementById('cash').innerText = '$' + gameState.cash.toLocaleString();
     document.getElementById('debt').innerText = '$' + gameState.debt.toLocaleString();
     document.getElementById('bank').innerText = '$' + gameState.bank.toLocaleString();
     document.getElementById('space').innerText = `${gameState.currentSpace}/${gameState.maxSpace}`;
+    document.getElementById('debt-days').innerText = gameState.consecutiveHighDebtDays;
 
     document.getElementById('weapons-owned').innerText = gameState.weapons.length;
     document.getElementById('guards-owned').innerText = `${gameState.guards}/3`;
@@ -624,10 +716,13 @@
     });
 
     const shopList = document.getElementById('shop-list');
-    shopList.innerHTML = `
+    let weaponHTML = '';
+    WEAPONS.forEach(w => {
+      weaponHTML += `<tr><td>${w.name}</td><td>$${w.price}</td><td><button style="padding:1px 4px;font-size:10px" onclick="buyItem('weapon','${w.name}',${w.price})">Compra</button></td></tr>`;
+    });
+    
+    shopList.innerHTML = weaponHTML + `
       <tr><td>Trenchcoat (+50 Spazio)</td><td>$1,500</td><td><button style="padding:1px 4px;font-size:10px" onclick="buyItem('coat','',1500)">Compra</button></td></tr>
-      <tr><td>Pistola .38</td><td>$500</td><td><button style="padding:1px 4px;font-size:10px" onclick="buyItem('weapon','.38',500)">Compra</button></td></tr>
-      <tr><td>Shotgun</td><td>$1,500</td><td><button style="padding:1px 4px;font-size:10px" onclick="buyItem('weapon','Shotgun',1500)">Compra</button></td></tr>
       <tr><td>Guardia del Corpo</td><td>$3,000</td><td><button style="padding:1px 4px;font-size:10px" onclick="buyItem('guard','',3000)">Ingaggia</button></td></tr>
       <tr><td>Giubbotto Antiproiettile</td><td>$800</td><td><button style="padding:1px 4px;font-size:10px" onclick="buyItem('armor','',800)">Compra</button></td></tr>
     `;
@@ -636,9 +731,9 @@
     locGrid.innerHTML = '';
     LOCATIONS.forEach(loc => {
       const btn = document.createElement('button');
-      btn.innerText = loc;
-      btn.disabled = loc === gameState.location;
-      btn.onclick = () => travel(loc);
+      btn.innerText = loc.name;
+      btn.disabled = loc.name === gameState.location;
+      btn.onclick = () => travel(loc.name);
       locGrid.appendChild(btn);
     });
   }
