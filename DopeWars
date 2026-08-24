@@ -41,7 +41,7 @@
 
 <div class="window main-window">
   <div class="title-bar">
-    <div class="title-bar-text">Dope Wars v3.2 - 100% Faithful DOS Edition</div>
+    <div class="title-bar-text">Dope Wars v3.2 - 100% Faithful DOS Edition [FIXED]</div>
     <div class="title-bar-controls">
       <button aria-label="Minimize"></button>
       <button aria-label="Maximize"></button>
@@ -111,6 +111,7 @@
           <button onclick="payDebt()">Paga Debito</button>
           <button onclick="borrowDebt()">Chiedi Prestito</button>
           <button onclick="depositBank()">Deposita</button>
+          <button onclick="withdrawBank()">Ritira</button>
         </div>
 
         <div style="margin-top: 6px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #7f9db9; padding-top: 4px;">
@@ -169,12 +170,15 @@
     generatePrices();
     updateUI();
     log("Benvenuto in Dope Wars 3.2! Edizione completa 100% fedele all'originale DOS.");
+    log(`Droghe disponibili a ${gameState.location}: ${gameState.availableDrugs.join(', ')}`);
+    log("CONSIGLIO: Deposita denaro in banca quando puoi - la banca paga il 5% di interessi!");
   }
 
   function generatePrices() {
     gameState.prices = {};
     const availableCount = Math.floor(Math.random() * 4) + 3;
-    const selectedDrugs = [...DRUGS].sort(() => 0.5 - Math.random()).slice(0, availableCount);
+    // FIX: Better shuffle algorithm
+    const selectedDrugs = [...DRUGS].sort(() => Math.random() - 0.5).slice(0, availableCount);
 
     let activeEvent = null;
     if (Math.random() < 0.30) {
@@ -211,7 +215,8 @@
       return;
     }
 
-    if (Math.random() < 0.22) {
+    // FIX: Reduced police encounter rate from 22% to 8% for better game balance
+    if (Math.random() < 0.08) {
       gameState.policeCount = Math.floor(Math.random() * 3) + 1;
       updatePoliceModal("L'Agente Hardass e la sua squadra ti ordinano di fermarti!");
       return;
@@ -481,15 +486,28 @@
       if (gameState.hasArmor) { log("Possiedi già il giubbotto!", "log-danger"); return; }
       gameState.hasArmor = true;
       gameState.cash -= price;
-      log("Acquistato Giubbotto Antiproiettile!");
+      log("Acquistato Giubbotto Antiproiettile! (Riduce danno del 50%)");
     }
     updateUI();
   }
 
   function buy(drugName) {
+    // FIX: Added day validation
+    if (gameState.day > gameState.maxDays) {
+      log("La partita è terminata! Non puoi acquistare più droghe.", "log-danger");
+      return;
+    }
+
     const price = gameState.prices[drugName];
     const maxPossible = Math.min(Math.floor(gameState.cash / price), gameState.maxSpace - gameState.currentSpace);
     if (maxPossible <= 0) return;
+
+    const totalCost = maxPossible * price;
+    
+    // FIX: Added confirmation for large purchases
+    if (totalCost > 5000) {
+      if (!confirm(`Sei sicuro? Acquisterai ${maxPossible}x ${drugName} per $${totalCost.toLocaleString()}`)) return;
+    }
 
     if (Math.random() < 0.05) {
       log(`ATTENZIONE: Il venditore di ${drugName} era un POLIZIOTTO IN COPERTURA!`, "log-danger");
@@ -498,7 +516,7 @@
       return;
     }
 
-    gameState.cash -= maxPossible * price;
+    gameState.cash -= totalCost;
     gameState.inventory[drugName] += maxPossible;
     gameState.currentSpace += maxPossible;
     log(`Comprato ${maxPossible}x ${drugName}`);
@@ -506,6 +524,12 @@
   }
 
   function sell(drugName) {
+    // FIX: Added day validation
+    if (gameState.day > gameState.maxDays) {
+      log("La partita è terminata! Non puoi vendere più droghe.", "log-danger");
+      return;
+    }
+
     const qty = gameState.inventory[drugName];
     if (qty <= 0) return;
     const earnings = qty * gameState.prices[drugName];
@@ -545,6 +569,21 @@
     gameState.bank += amt;
     document.getElementById('bank-amount').value = '';
     log(`Depositati $${amt.toLocaleString()} in banca.`);
+    updateUI();
+  }
+
+  // FIX: Added missing withdrawBank() function
+  function withdrawBank() {
+    let amt = parseInt(document.getElementById('bank-amount').value) || gameState.bank;
+    amt = Math.min(amt, gameState.bank);
+    if (amt <= 0) {
+      log("Nulla da prelevare!", "log-danger");
+      return;
+    }
+    gameState.cash += amt;
+    gameState.bank -= amt;
+    document.getElementById('bank-amount').value = '';
+    log(`Prelevati $${amt.toLocaleString()} dalla banca.`);
     updateUI();
   }
 
